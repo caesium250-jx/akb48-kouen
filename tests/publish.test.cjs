@@ -92,6 +92,15 @@ test('发布包仅含公开资源，版本号和相对路径有效，完整保�
     buildSite(dir);
     const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
     assert.match(html, /js\/data\.js\?v=[\da-f]{12}/);
+    for (const page of ['index.html', 'intro.html']) {
+        const source = fs.readFileSync(path.join(__dirname, '..', page), 'utf8');
+        const built = fs.readFileSync(path.join(dir, page), 'utf8');
+        for (const asset of page === 'index.html' ? ['css/style.css', 'js/app.js'] : ['css/style.css']) {
+            const versioned = new RegExp(asset + '[?]v=[a-f0-9]{12}"');
+            assert.match(source, versioned);
+            assert.match(built, versioned);
+        }
+    }
     for (const [, link] of html.matchAll(/\s(?:href|src)="((?:css|js)\/[^"?]+)/g)) {
         assert.ok(fs.existsSync(path.join(dir, link)), link);
     }

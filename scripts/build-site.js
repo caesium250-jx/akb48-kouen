@@ -44,7 +44,7 @@ function buildSite(dest = path.join(root, 'dist'), { publish = false, now = new 
     }
     for (const page of pages) {
         const html = read(page).replace(/<!-- local-only:start -->[\s\S]*?<!-- local-only:end -->/g, '');
-        const versioned = html.replace(/(\s(?:href|src)=")(js\/[^"]+|css\/[^"]+)"/g, (_, attr, file) => {
+        const versioned = html.replace(/(\s(?:href|src)=")((?:js|css)\/[^"?]+)(?:\?v=[\da-f]+)?"/g, (_, attr, file) => {
             if (!output.has(file)) throw Error('缺少静态资源 ' + file);
             const hash = createHash('sha256').update(output.get(file)).digest('hex').slice(0, 12);
             return attr + file + '?v=' + hash + '"';
