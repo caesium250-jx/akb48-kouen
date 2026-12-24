@@ -1,325 +1,310 @@
-/**
- * composables.js — AKB48 Theater Schedule 可组合函数
- *
- * 使用 Vue 3 Composition API 拆分逻辑层：
- *   useDataStore → 原始数据管理、localStorage、API 刷新
- *   useCalendar  → 日历天数、月份导航、当前月事件列表
- *   useFilter    → 成员/事件筛选、分组
- */
+'use strict';
 
 const { ref, computed } = Vue;
-
-// =============================================================
-//  useDataStore — 公演数据持久化与 API 交互
-// =============================================================
-
 const STORAGE_KEY = 'akb48_theater_data';
+const pad = n => String(Number(n)).padStart(2, '0');
+const iso = date => date.toISOString().slice(0, 10);
+const beijingToday = () => iso(new Date(Date.now() + 8 * 3600000));
+const weekday = ds => '星期' + '日一二三四五六'[new Date(ds + 'T00:00:00Z').getUTCDay()];
+const shortDate = ds => Number(ds.slice(5, 7)) + '月' + Number(ds.slice(8)) + '日';
+const monthOf = key => {
+  const [year, month] = key.split('_');
+  return year + '-' + pad(month);
+};
 
-function loadFromStorage() {
+function loadSchedule(embedded, meta, storage) {
+  const merged = {};
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      // 合并策略：localStorage 持所有历史数据，EMBEDDED_DATA 提供最新覆盖
-      // 这样刷新不丢数据，部署新 data.js 也能获得更新
-      return { ...parsed, ...EMBEDDED_DATA };
+    const cache = JSON.parse(storage.getItem(STORAGE_KEY) || '{}');
+    for (const [key, events] of Object.entries(cache || {})) {
+      if (!/^\d{4}_\d{1,2}_\d{1,2}$/.test(key) || !Array.isArray(events)) continue;
+      const [year, month, day] = key.split('_').map(Number);
+      if (month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate()) continue;
+      // 成功获取过的整月以新快照为准，包括被撤销后已不存在的日期。
+      if (monthOf(key) >= meta.from && monthOf(key) <= meta.through) continue;
+      merged[key] = events.filter(e => typeof e?.title === 'string' && (!e.members || typeof e.members === 'string'))
+        .map(({ title, time, members, subtitle, notice }) =>
+          ({ title, time, members, subtitle, notice }));
     }
-  } catch (_) { /* ignore */ }
-  return { ...EMBEDDED_DATA };
+  } catch { /* 浏览器禁用存储或旧数据损坏 */ }
+  Object.assign(merged, embedded);
+  for (const [key, shows] of Object.entries(merged)) {
+    merged[key] = shows.filter(e => !['休館日', '休馆日'].includes(e.title));
+    if (!merged[key].length) delete merged[key];
+  }
+  try { storage.setItem(STORAGE_KEY, JSON.stringify(merged)); } catch { /* 仍可使用内嵌数据 */ }
+  return merged;
 }
 
-function saveToStorage(data) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch (_) { /* localStorage quota exceeded */ }
+function toEvent(key, ev, index, names) {
+  const date = monthOf(key) + '-' + pad(key.split('_')[2]);
+  const hasTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(ev.time);
+  const china = hasTime ? new Date(Date.parse(date + 'T' + ev.time + ':00+09:00') + 8 * 3600000).toISOString() : null;
+  const memberIds = [...new Set((ev.members || '').split(',').filter(Boolean))];
+  return {
+    ...ev, id: key + '-' + index, date: china?.slice(0, 10) || date, time: china?.slice(11, 16) || '',
+    title: ev.title.trim() || '内容待定', location: 'AKB48剧场',
+    memberIds, memberNames: memberIds.map(id => names[id]).filter(Boolean)
+  };
 }
 
 function useDataStore() {
-  const merged = loadFromStorage();
-  // 清理历史缓存中的休館日数据
-  for (const dateKey of Object.keys(merged)) {
-    merged[dateKey] = merged[dateKey].filter(ev => ev.title !== '休館日' && ev.title !== '休馆日');
-    if (merged[dateKey].length === 0) delete merged[dateKey];
+  let storage;
+  try { storage = window.localStorage; } catch { /* file:// 可能禁用存储 */ }
+  const schedule = loadSchedule(EMBEDDED_DATA, SCHEDULE_META, storage);
+  const events = Object.entries(schedule).flatMap(([key, shows]) =>
+    shows.map((show, index) => toEvent(key, show, index, MEMBER_MAP))
+  ).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  const monthMap = new Map();
+  for (const ev of events) {
+    const month = ev.date.slice(0, 7);
+    if (!monthMap.has(month)) monthMap.set(month, []);
+    monthMap.get(month).push(ev);
   }
-  const scheduleData = ref(merged);
-  // 初始化时自动持久化全量数据，刷新后不丢失
-  saveToStorage(merged);
-
-  // ---- 成员列表（跨所有月份聚合） ----
-  const memberList = computed(() => {
-    const names = new Set();
-    for (const events of Object.values(scheduleData.value)) {
-      for (const ev of events) {
-        if (ev.title === '休館日' || ev.title === '休馆日' || !ev.members) continue;
-        ev.members.split(',').filter(Boolean).forEach(id => {
-          const name = MEMBER_MAP[id];
-          if (name) names.add(name);
-        });
-      }
+  // 现役成员即使还没有排期也可筛选。历史成员和嘉宾只在出演年份列出。
+  const active = (SCHEDULE_META.activeMemberIds || []).map(id => MEMBER_MAP[id]).filter(Boolean);
+  function membersForYear(year) {
+    const names = new Set(active);
+    for (const ev of events) {
+      if (ev.date.slice(0, 4) !== String(year)) continue;
+      for (const name of ev.memberNames) names.add(name);
     }
-    return [...names].sort((a, b) => a.localeCompare(b, 'ja'));
-  });
-
-  // ---- 按年月提取原始数据 ----
-  function getMonthData(year, month) {
-    const prefix = `${year}_${month}`;
-    const result = {};
-    for (const [k, v] of Object.entries(scheduleData.value)) {
-      if (k.startsWith(prefix)) result[k] = v;
-    }
-    return result;
+    return [...names];
   }
-
-  // ---- 成员出演统计（2026年已过公演数） ----
-  const memberStats = computed(() => {
-    const todayStr = padDate(new Date());
-    const counts = {};
-    for (const name of memberList.value) counts[name] = 0;
-    for (const [dateKey, events] of Object.entries(scheduleData.value)) {
-      const parts = dateKey.split('_');
-      if (parts[0] !== '2026') continue;
-      const dateStr = `${parts[0]}-${pad(parts[1])}-${pad(parts[2])}`;
-      if (dateStr >= todayStr) continue;
-      for (const ev of events) {
-        if (!ev.members) continue;
-        for (const id of ev.members.split(',').filter(Boolean)) {
-          const name = MEMBER_MAP[id];
-          if (name && counts[name] !== undefined) counts[name]++;
-        }
-      }
+  function counts(year, today) {
+    const stats = {};
+    for (const ev of events) {
+      if (ev.date.slice(0, 4) !== String(year) || ev.date >= today) continue;
+      for (const name of ev.memberNames) stats[name] = (stats[name] || 0) + 1;
     }
-    return counts;
-  });
-
-  return {
-    scheduleData,
-    memberList,
-    memberStats,
-    getMonthData
-  };
+    return stats;
+  }
+  return { monthMap, storage, months: [...monthMap.keys()], membersForYear, counts };
 }
 
+function calendarGrid(year, month, today, marked) {
+  const first = new Date(Date.UTC(year, month - 1, 1));
+  const offset = first.getUTCDay();
+  const length = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return Array.from({ length: Math.ceil((length + offset) / 7) * 7 }, (_, i) => {
+    const dt = new Date(Date.UTC(year, month - 1, 1 + i - offset));
+    const date = iso(dt);
+    return { date, day: dt.getUTCDate(), inMonth: dt.getUTCMonth() + 1 === month,
+      isToday: date === today, count: marked.get(date) || 0 };
+  });
+}
 
-// =============================================================
-//  useCalendar — 日历与月份导航
-//  依赖: 需要 dataStore.getMonthData() 判断日期是否有事件
-// =============================================================
-
-function useCalendar(dataStore) {
-  const now = new Date();
-  const year = ref(now.getFullYear());
-  const month = ref(now.getMonth() + 1);
+function useCalendar(store, today) {
+  const nearestMonth = computed(() => {
+    const current = today.value.slice(0, 7);
+    return store.months.find(m => m >= current) || store.months.at(-1) || current;
+  });
+  const period = ref(nearestMonth.value);
+  const year = computed(() => Number(period.value.slice(0, 4)));
+  const month = computed(() => Number(period.value.slice(5)));
   const selectedDate = ref(null);
-
-  // ---- 当前月份原始数据（响应式：跟随 year/month 变化） ----
-  const currentMonthRaw = computed(() => dataStore.getMonthData(year.value, month.value));
-
-  // ---- JST→CST 时间转换（日本时间 → 北京时间，减1小时） ----
-  function jstToCst(timeStr) {
-    if (!timeStr) return '';
-    const [h, m] = timeStr.split(':').map(Number);
-    if (isNaN(h) || isNaN(m)) return timeStr;
-    let cstHour = h - 1;
-    if (cstHour < 0) cstHour += 24;
-    return `${pad(cstHour)}:${pad(m)}`;
-  }
-
-  // ---- 当前月事件扁平列表 ----
-  const allEvents = computed(() => {
-    const list = [];
-    for (const [dateKey, events] of Object.entries(currentMonthRaw.value)) {
-      const parts = dateKey.split('_');
-      const dateStr = `${parts[0]}-${pad(parts[1])}-${pad(parts[2])}`;
-      events.forEach((ev, idx) => {
-        const memberIds = ev.members ? ev.members.split(',').filter(Boolean) : [];
-        const memberNames = memberIds.map(id => MEMBER_MAP[id]).filter(Boolean);
-        list.push({
-          id: `${dateKey}-${idx}`,
-          date: dateStr,
-          time: jstToCst(ev.time) || '',
-          title: ev.title || '内容待定',
-          notice: ev.notice || '',
-          subtitle: ev.subtitle || '',
-          videoUrl: ev.videoUrl || '',
-          memberIds,
-          memberNames,
-          location: 'AKB48剧场'
-        });
-      });
-    }
-    return list.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
-  });
-
-  // ---- 判断某天是否有事件（用于日历圆点标记） ----
-  function checkHasEvent(dateStr) {
-    const [y, m, d] = dateStr.split('-');
-    const key = `${y}_${parseInt(m)}_${parseInt(d)}`;
-    const data = currentMonthRaw.value[key];
-    return data ? data.some(e => e.title !== '休館日' && e.title !== '休馆日') : false;
-  }
-
-  // ---- 日历网格 ----
-  const calendarDays = computed(() => {
-    const y = year.value;
-    const m = month.value - 1;
-    const first = new Date(y, m, 1);
-    const last = new Date(y, m + 1, 0);
-    const startDow = first.getDay();
-    const todayStr = padDate(new Date());
-    const days = [];
-
-    // 上月填充
-    const prevLast = new Date(y, m, 0).getDate();
-    for (let i = startDow - 1; i >= 0; i--) {
-      const d = prevLast - i;
-      const py = m === 0 ? y - 1 : y;
-      const pm = m === 0 ? 11 : m - 1;
-      const ds = `${py}-${pad(pm + 1)}-${pad(d)}`;
-      days.push({
-        key: `p${d}`, day: d, dateStr: ds,
-        inMonth: false, isToday: ds === todayStr,
-        hasEvent: checkHasEvent(ds)
-      });
-    }
-
-    // 本月
-    for (let d = 1; d <= last.getDate(); d++) {
-      const ds = `${y}-${pad(m + 1)}-${pad(d)}`;
-      days.push({
-        key: `c${d}`, day: d, dateStr: ds,
-        inMonth: true, isToday: ds === todayStr,
-        hasEvent: checkHasEvent(ds)
-      });
-    }
-
-    // 下月填充
-    const rem = 7 - (days.length % 7 || 7);
-    for (let d = 1; d < rem; d++) {
-      const ny = m === 11 ? y + 1 : y;
-      const nm = m === 11 ? 0 : m + 1;
-      const ds = `${ny}-${pad(nm + 1)}-${pad(d)}`;
-      days.push({
-        key: `n${d}`, day: d, dateStr: ds,
-        inMonth: false, isToday: ds === todayStr,
-        hasEvent: checkHasEvent(ds)
-      });
-    }
-
-    return days;
-  });
-
-  // ---- 月份导航 ----
-  function prevMonth() {
-    if (month.value === 1) { month.value = 12; year.value--; }
-    else { month.value--; }
+  const allEvents = computed(() => store.monthMap.get(period.value) || []);
+  function shiftMonth(step) {
+    period.value = iso(new Date(Date.UTC(year.value, month.value - 1 + step, 1))).slice(0, 7);
     selectedDate.value = null;
   }
-
-  function nextMonth() {
-    if (month.value === 12) { month.value = 1; year.value++; }
-    else { month.value++; }
-    selectedDate.value = null;
+  function selectDate(date) {
+    period.value = date.slice(0, 7);
+    selectedDate.value = date === selectedDate.value ? null : date;
   }
-
-  function goToday() {
-    const now = new Date();
-    year.value = now.getFullYear();
-    month.value = now.getMonth() + 1;
-    selectedDate.value = padDate(now);
-  }
-
-  function selectDate(ds) {
-    selectedDate.value = selectedDate.value === ds ? null : ds;
-  }
-
-  return {
-    year,
-    month,
-    selectedDate,
-    allEvents,
-    calendarDays,
-    currentMonthRaw,
-    prevMonth,
-    nextMonth,
-    goToday,
-    selectDate
-  };
+  return { nearestMonth, period, year, month, allEvents, selectedDate, shiftMonth, selectDate };
 }
 
-
-// =============================================================
-//  useFilter — 成员 & 事件筛选
-//  依赖: calendar.allEvents, calendar.selectedDate
-// =============================================================
-
-function useFilter(calendar) {
+function useFilter(store, calendar, today) {
   const selectedMembers = ref(new Set());
-  const showFutureOnly = ref(false);
-
-  // ---- 筛选 & 按日期分组 ----
-  const groupedEvents = computed(() => {
-    const todayStr = padDate(new Date());
-    const groups = {};
-    for (const ev of calendar.allEvents.value) {
-      // 成员筛选（交集：所有选中成员必须同时出演）
-      if (selectedMembers.value.size > 0 &&
-        ![...selectedMembers.value].every(m => ev.memberNames.includes(m))) {
-        continue;
+  const logic = ref('and');
+  const mode = ref('all');
+  const normalize = text => text.normalize('NFKC').toLowerCase().replace(/\s/g, '');
+  const selectedShow = ref('');
+  const showOptions = computed(() => {
+    const shows = new Map();
+    for (const { title } of calendar.allEvents.value) {
+      const key = normalize(title);
+      if (!shows.has(key)) {
+        const label = title.normalize('NFKC').replace(/^「(.+)」公演$/, '$1');
+        shows.set(key, { key, label, count: 0 });
       }
-      // 日期筛选
-      if (calendar.selectedDate.value && ev.date !== calendar.selectedDate.value) {
-        continue;
-      }
-      // 今日起筛选
-      if (showFutureOnly.value && ev.date < todayStr) {
-        continue;
-      }
-      if (!groups[ev.date]) groups[ev.date] = [];
-      groups[ev.date].push(ev);
+      shows.get(key).count++;
     }
-    return Object.entries(groups).sort((a, b) => a[0].localeCompare(b[0]));
+    return [...shows.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ja'));
   });
-
+  // 跨月保留同一剧目，缺少排期时恢复全部，避免下拉框出现空选项。
+  Vue.watch(showOptions, options => {
+    if (selectedShow.value && !options.some(o => o.key === selectedShow.value)) selectedShow.value = '';
+  }, { flush: 'sync' });
+  const selectedShowLabel = computed(() => showOptions.value.find(o => o.key === selectedShow.value)?.label);
+  // 日期与“今日起”限定时间范围，成员、剧目、特别公演作为独立条件。
+  const conditions = computed(() => {
+    const checks = [];
+    const show = selectedShow.value;
+    if (show) checks.push(ev => normalize(ev.title) === show);
+    if (mode.value === 'special') {
+      checks.push(ev => Boolean(ev.subtitle) || /卒業|生誕祭|特別|周年|元日/.test(ev.title));
+    }
+    for (const name of selectedMembers.value) checks.push(ev => ev.memberNames.includes(name));
+    return checks;
+  });
+  const hasFilters = computed(() => Boolean(conditions.value.length ||
+    calendar.selectedDate.value || mode.value === 'future'));
+  const canCombine = computed(() => conditions.value.length >= 2);
+  Vue.watch(conditions, checks => {
+    if (!checks.length) logic.value = 'and';
+  });
+  function matches(ev) {
+    if (mode.value === 'future' && ev.date < today.value) return false;
+    const checks = conditions.value;
+    if (!checks.length) return true;
+    return logic.value === 'or' ? checks.some(check => check(ev)) : checks.every(check => check(ev));
+  }
+  const calendarDays = computed(() => {
+    const marked = new Map();
+    for (const offset of [-1, 0, 1]) {
+      const key = iso(new Date(Date.UTC(calendar.year.value, calendar.month.value - 1 + offset, 1))).slice(0, 7);
+      for (const ev of store.monthMap.get(key) || []) {
+        if (matches(ev)) marked.set(ev.date, (marked.get(ev.date) || 0) + 1);
+      }
+    }
+    return calendarGrid(calendar.year.value, calendar.month.value, today.value, marked);
+  });
+  // 月份按钮和日期列表共用剧目、成员、范围条件，只有列表再限定到某一天。
+  const monthResults = computed(() => calendar.allEvents.value.filter(matches));
+  const filtered = computed(() => calendar.selectedDate.value
+    ? monthResults.value.filter(ev => ev.date === calendar.selectedDate.value)
+    : monthResults.value);
+  function showMonth() {
+    calendar.selectedDate.value = null;
+  }
+  const groupedEvents = computed(() => {
+    const groups = new Map();
+    for (const ev of filtered.value) {
+      if (!groups.has(ev.date)) groups.set(ev.date, []);
+      groups.get(ev.date).push(ev);
+    }
+    return [...groups];
+  });
   function toggleMember(name) {
-    const s = new Set(selectedMembers.value);
-    if (s.has(name)) s.delete(name);
-    else s.add(name);
-    selectedMembers.value = s;
+    const members = selectedMembers.value;
+    if (members.has(name)) members.delete(name);
+    else members.add(name);
   }
-
-  function clearMemberFilter() {
-    selectedMembers.value = new Set();
+  function setMode(value) {
+    mode.value = value;
+    if (value === 'future') calendar.selectedDate.value = null;
+    if (value === 'future' && calendar.period.value < today.value.slice(0, 7)) {
+      calendar.period.value = today.value.slice(0, 7);
+    }
   }
-
-  return {
-    selectedMembers,
-    groupedEvents,
-    showFutureOnly,
-    toggleMember,
-    clearMemberFilter
-  };
+  return { mode, setMode, logic, canCombine, calendarDays, selectedMembers, toggleMember, filtered, groupedEvents,
+    monthResults, showMonth, selectedShow, selectedShowLabel, showOptions, hasFilters };
 }
 
-
-// =============================================================
-//  辅助函数（共享）
-// =============================================================
-
-function pad(n) {
-  return String(parseInt(n)).padStart(2, '0');
+// 输入仅用于缩小候选名单。点选或按回车才添加成员，重复选择不会取消已有标签。
+function useMemberPicker(roster, selectedMembers) {
+  const draft = ref('');
+  const activeIndex = ref(0);
+  const suggestions = computed(() => searchKey(draft.value)
+    ? [...searchMembers(roster.value, draft.value)] : []);
+  const open = computed(() => Boolean(searchKey(draft.value)));
+  function dismiss() {
+    draft.value = '';
+  }
+  Vue.watch(suggestions, () => { activeIndex.value = 0; }, { flush: 'sync' });
+  function pick(name) {
+    if (!suggestions.value.includes(name)) return;
+    selectedMembers.value.add(name);
+    dismiss();
+  }
+  function handleKey(event) {
+    if (event.isComposing || !open.value) return;
+    const { key } = event;
+    if (!['Escape', 'Enter', 'ArrowDown', 'ArrowUp'].includes(key)) return;
+    event.preventDefault();
+    if (key === 'Escape') return dismiss();
+    const count = suggestions.value.length;
+    if (!count) return;
+    if (key === 'Enter') return pick(suggestions.value[activeIndex.value]);
+    activeIndex.value = (activeIndex.value + (key === 'ArrowDown' ? 1 : -1) + count) % count;
+  }
+  return { draft, activeIndex, suggestions, open, dismiss, pick, handleKey };
 }
 
-function padDate(date) {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
+// 同一天可能有午、晚两场。按北京时间和剧目识别场次，避免官网调整列表顺序后选错。
+const PLAN_KEY = 'akb48_theater_plan_v1';
+const planKey = ev => [ev.date, ev.time, ev.title.normalize('NFKC').replace(/\s/g, '')].join('|');
 
-function formatDate(dateStr) {
-  if (!dateStr) return '';
-  const [y, m, d] = dateStr.split('-');
-  return `${y}年${parseInt(m)}月${parseInt(d)}日`;
-}
-
-function getDayOfWeek(dateStr) {
-  const days = ['日', '一', '二', '三', '四', '五', '六'];
-  return '星期' + days[new Date(dateStr).getDay()];
+function useWatchPlan({monthMap, storage}) {
+  const available = new Map();
+  for (const events of monthMap.values()) {
+    for (const ev of events) available.set(planKey(ev), ev);
+  }
+  const selections = ref(new Map());
+  const temporary = ref(!storage);
+  try {
+    const saved = JSON.parse(storage?.getItem(PLAN_KEY) || '[]');
+    if (Array.isArray(saved)) {
+      for (const item of saved) {
+        if (typeof item?.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(item.date) ||
+            typeof item.time !== 'string' || !/^(?:([01]\d|2[0-3]):[0-5]\d)?$/.test(item.time) ||
+            typeof item.title !== 'string' || !item.title.trim()) continue;
+        selections.value.set(planKey(item), { date:item.date, time:item.time, title:item.title });
+      }
+    }
+  } catch { /* 损坏的计划不会影响日程加载 */ }
+  function save() {
+    try {
+      storage.setItem(PLAN_KEY, JSON.stringify([...selections.value.values()]));
+      temporary.value = false;
+    } catch { temporary.value = true; }
+  }
+  function includes(ev) {
+    return selections.value.has(planKey(ev));
+  }
+  function toggle({date, time, title}) {
+    const entry = {date, time, title};
+    const key = planKey(entry);
+    if (!selections.value.delete(key)) selections.value.set(key, entry);
+    save();
+  }
+  function clear() {
+    selections.value.clear();
+    save();
+  }
+  const entries = computed(() => [...selections.value].map(([key, item]) =>
+    available.get(key) || {...item, missing:true, memberNames:[]}
+  ).sort((a,b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99')
+    || a.title.localeCompare(b.title, 'ja')));
+  const days = computed(() => {
+    const groups = new Map();
+    for (const ev of entries.value) {
+      if (!groups.has(ev.date)) groups.set(ev.date, []);
+      groups.get(ev.date).push(ev);
+    }
+    return [...groups];
+  });
+  const count = computed(() => entries.value.length);
+  const castCount = computed(() => new Set(entries.value.flatMap(ev => ev.memberNames)).size);
+  const summary = computed(() => count.value + ' 场 · ' + days.value.length + ' 天 · ' +
+    (castCount.value ? castCount.value + ' 位出演成员' : '暂无成员名单'));
+  const missingText = '当前日程中未找到该场，请核对官网';
+  const text = computed(() => {
+    const lines = ['AKB48 剧场公演观看计划', summary.value + '（北京时间）'];
+    for (const [date, shows] of days.value) {
+      lines.push('', date + ' ' + weekday(date));
+      for (const ev of shows) {
+        lines.push((ev.time || '时间未定') + '  ' + ev.title);
+        if (ev.missing) { lines.push(missingText); continue; }
+        if (ev.subtitle && ev.subtitle !== ev.title) lines.push(ev.subtitle);
+        if (ev.memberNames.length) lines.push('出演  ' + ev.memberNames.join('、'));
+        else if (!ev.notice) lines.push('出演成员未公布');
+        if (ev.notice) lines.push(ev.notice);
+      }
+    }
+    return lines.join('\n');
+  });
+  return { includes, toggle, clear, days, count, summary, missingText, text, temporary };
 }

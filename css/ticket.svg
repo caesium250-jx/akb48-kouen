@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 46" fill="none">
+  <defs>
+    <linearGradient id="velvet" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#9679ed"/><stop offset="1" stop-color="#5d42bd"/>
+    </linearGradient>
+    <g id="curtain">
+      <path d="M3 10Q3 4 9 4L24 2C23 15 17 21 10 25Q15 30 16 39L3 41Z" fill="url(#velvet)"/>
+      <path d="M4 10Q12 11 23 3Q16 15 4 16M3 24Q10 23 15 18Q11 25 3 28" fill="#432693" opacity=".31"/>
+      <path d="M9 25Q12 32 11 40L7 40Q10 34 9 25" fill="#ae97ff"/>
+      <path d="M3 26L11 24" stroke="#ffda8d" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <use href="#curtain"/><use href="#curtain" transform="translate(48) scale(-1 1)"/>
+  <path d="M24 14Q25.5 23 33 25Q25.5 26.5 24 35Q22 26.5 15 25Q22 23 24 14" fill="#eea53e"/>
+  <path d="M4 42Q24 37 44 42" stroke="#5033a0" stroke-width="3" stroke-linecap="round"/>
+</svg>

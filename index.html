@@ -1,212 +1,319 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AKB48 剧场公演信息</title>
-
-    <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Dosis:wght@600;700;800&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
-
-    <!-- Element Plus CSS -->
-    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
-
-    <!-- App Styles -->
-    <link rel="stylesheet" href="css/style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AKB48 剧场公演日程</title>
+  <meta name="description" content="按日期与出演成员查询 AKB48 剧场公演和特别公演。开演时间均为北京时间。">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#7351c8">
+  <link rel="icon" href="css/ticket.svg">
+  <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
-
-    <!-- ====== Header ====== -->
-    <header class="site-header">
-        <div class="inner">
-            <h1>AKB48 Theater Schedule</h1>
-            <div class="sub">AKB48 剧场公演日程 · 出演成员</div>
-            <div class="author-link">
-                <a href="https://space.bilibili.com/12606474" target="_blank" rel="noopener">憨憨使徒</a>
-                <span class="sep">|</span>
-                <span style="opacity:0.7;">每日自动更新</span>
-            </div>
-        </div>
-    </header>
-
-    <!-- ====== App Root ====== -->
-    <div id="app" class="container">
-
-        <!-- ====== Toolbar ====== -->
-        <div class="toolbar">
-            <div class="month-nav">
-                <button class="btn btn-circle" @click="prevMonth" title="上个月">‹</button>
-                <span class="label">{{ year }} / {{ pad(month) }}</span>
-                <button class="btn btn-circle" @click="nextMonth" title="下个月">›</button>
-            </div>
-            <span class="btn-today-wrap">
-                <button class="btn btn-sm btn-today" @click="goToday">今天</button>
-            </span>
-        </div>
-
-        <!-- ====== Calendar (collapsible) ====== -->
-        <div class="card cal-card" style="margin-bottom:14px;">
-            <button class="section-toggle" @click="toggleCalendar" type="button">
-                <span class="toggle-left">
-                    📅 日历
-                    <span class="toggle-dot"></span>
-                </span>
-                <span class="toggle-arrow" :class="{ open: calendarOpen }">▶</span>
-            </button>
-            <div class="section-body" v-show="calendarOpen">
-                <div class="cal-card-bd">
-                    <div class="cal-week">
-                        <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
-                    </div>
-                    <div class="cal-grid">
-                        <div v-for="d in calendarDays" :key="d.key"
-                            class="cal-day"
-                            :class="{ other: !d.inMonth, today: d.isToday, sel: selectedDate === d.dateStr }"
-                            @click="selectDate(d.dateStr)">
-                            <span>{{ d.day }}</span>
-                            <div v-if="d.hasEvent" class="dot"></div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ====== Member Panel (collapsible) ====== -->
-        <div class="card" style="margin-bottom:14px;">
-            <button class="section-toggle" @click="toggleMemberPanel" type="button">
-                <span class="toggle-left">
-                    👥 出演成员
-                    <span class="toggle-count">{{ filteredMemberList.length }}</span>
-                    <span v-if="selectedMembers.size" class="toggle-clear" @click.stop="clearMemberFilter">清除</span>
-                </span>
-                <span class="toggle-arrow" :class="{ open: memberPanelOpen }">▶</span>
-            </button>
-            <div class="section-body" v-show="memberPanelOpen">
-                <div class="section-body-inner">
-                    <input class="member-search"
-                        v-model="memberSearchQuery"
-                        type="text"
-                        placeholder="🔍 搜索成员姓名...">
-                    <div class="member-panel">
-                        <div v-for="m in filteredMemberList" :key="m"
-                            class="member-item"
-                            :class="{ active: selectedMembers.has(m) }"
-                            @click="toggleMember(m)">
-                            <span class="member-name">{{ m }}</span>
-                            <span class="member-count">{{ memberStats[m] || 0 }}</span>
-                        </div>
-                        <div v-if="!filteredMemberList.length" class="member-empty-search">
-                            {{ memberSearchQuery ? '没有匹配的成员' : '暂无成员数据' }}
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ====== Event List ====== -->
-        <div class="card">
-            <div class="card-hd">
-                <span>
-                    {{ selectedDate ? formatDate(selectedDate) + ' ' + getDayOfWeek(selectedDate) : '公演列表' }}
-                </span>
-                <span style="display:flex;gap:6px;">
-                    <button class="btn btn-sm" :class="{ 'btn-pink': showFutureOnly }" @click="showFutureOnly = true; selectedDate = null">
-                        📅 今日起
-                    </button>
-                    <button class="btn btn-sm" @click="selectedDate = null; showFutureOnly = false">显示全部</button>
-                </span>
-            </div>
-            <div class="event-list">
-                <!-- Empty State -->
-                <div v-if="!groupedEvents.length" class="empty-state">
-                    <span class="ico">📭</span>
-                    <p v-if="selectedDate">当天没有公演</p>
-                    <p v-else-if="selectedMembers.size">该成员没有出演</p>
-                    <p v-else>没有公演数据</p>
-                </div>
-
-                <!-- Grouped Events -->
-                <template v-for="[date, events] in groupedEvents" :key="date">
-                    <div class="date-label">{{ formatDate(date) }} {{ getDayOfWeek(date) }}</div>
-                    <div v-for="ev in events" :key="ev.id"
-                        class="event-card"
-                        @click="showDetail(ev)">
-                        <!-- Meta -->
-                        <div class="meta">
-                            <i class="time-icon">⏰</i>
-                            <span v-if="ev.time">{{ ev.time }} 开演</span>
-                            <span v-else style="color:#bbb;">时间未定</span>
-                            <button v-if="isPastEvent(ev.date)" class="btn-play"
-                                :class="{ linked: !!ev.videoUrl }"
-                                @click.stop="openVideoUrl(ev)"
-                                :title="ev.videoUrl ? '观看录像' : '暂无录像'">▶</button>
-                        </div>
-                        <!-- Title -->
-                        <div class="title">
-                            {{ ev.title }}
-                            <span v-if="ev.subtitle" class="ev-badge">{{ ev.subtitle }}</span>
-                        </div>
-                        <!-- Notice -->
-                        <div v-if="ev.notice" class="ev-notice">{{ ev.notice }}</div>
-                        <!-- Members -->
-                        <div v-if="ev.memberNames.length" class="members">
-                            <span v-for="m in ev.memberNames" :key="m"
-                                class="tag"
-                                @click.stop="toggleMember(m)">{{ m }}</span>
-                        </div>
-                    </div>
-                </template>
-            </div>
-        </div>
-
-        <!-- ====== Footer ====== -->
-        <div class="source-bar">
-            数据来源: AKB48 官方网站 · 每日自动更新
-        </div>
-
-        <!-- ====== Detail Dialog ====== -->
-        <el-dialog v-model="detailVisible" :title="detailEvent?.title || ''" width="420px">
-            <div v-if="detailEvent">
-                <p><span class="detail-icon">📅</span>{{ formatDate(detailEvent.date) }} {{ getDayOfWeek(detailEvent.date) }}</p>
-                <p v-if="detailEvent.subtitle">
-                    <span class="detail-icon">🏷️</span>
-                    <span style="color:var(--akb-pink);font-weight:600;">{{ detailEvent.subtitle }}</span>
-                </p>
-                <p v-if="detailEvent.time">
-                    <span class="detail-icon">⏰</span>
-                    {{ detailEvent.time }} 开演
-                </p>
-                <p v-if="detailEvent.location">
-                    <span class="detail-icon">📍</span>
-                    {{ detailEvent.location }}
-                </p>
-                <div v-if="detailEvent.notice" class="detail-notice">
-                    <span class="detail-icon">📌</span>
-                    {{ detailEvent.notice }}
-                </div>
-                <p style="margin:14px 0 8px;">
-                    <span class="detail-icon">👥</span>
-                    出演成员（{{ detailEvent.memberNames?.length || 0 }} 人）
-                </p>
-                <div style="display:flex;flex-wrap:wrap;gap:6px;">
-                    <el-tag v-for="m in detailEvent.memberNames" :key="m"
-                        type="danger" effect="plain" size="small"
-                        @click="toggleMember(m); detailVisible=false;">
-                        {{ m }}
-                    </el-tag>
-                </div>
-            </div>
-        </el-dialog>
-
+<body class="tool-ui theater">
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18M8 14h1m3 0h1m3 0h.5M8 17h1m3 0h1"/></symbol>
+    <symbol id="people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1c0-6 14-6 14 0v1M16 5a3.5 3.5 0 0 1 0 6.5M18 15q4 .5 4 5"/></symbol>
+    <symbol id="list" viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.6M3 12h.6M3 19h.6"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1v14"/></symbol>
+    <symbol id="bili" viewBox="0 0 24 24"><path d="m7 3 3 3m7-3-3 3M5 7h14q3 0 3 3v8q0 3-3 3H5q-3 0-3-3v-8q0-3 3-3ZM8 12v3m8-3v3"/></symbol>
+    <symbol id="external" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+    <symbol id="ticket" viewBox="0 0 24 24"><path d="M3 5h18v4a3 3 0 0 0 0 6v4H3v-4a3 3 0 0 0 0-6zM15 5v2m0 4v2m0 4v2"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="photo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4 18 4-4 3 3 5-6 5 6"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+    <symbol id="share" viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M7 10H4v11h16V10h-3"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v7a2 2 0 0 0 2 2"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  </svg>
+  <header class="tool-header">
+    <div class="wrap tool-bar">
+      <a href="index.html" class="tool-brand" aria-label="AKB48 Theater">
+        <img src="css/ticket.svg" width="42" height="40" alt="">
+        <span class="wordmark"><strong>AKB48</strong> <em>Theater</em></span>
+      </a>
+      <nav aria-label="工具导航">
+        <a href="intro.html"><svg><use href="#book"/></svg>使用说明</a>
+        <a class="author" href="https://space.bilibili.com/12606474" target="_blank" rel="noopener noreferrer" aria-label="憨憨使徒"><svg><use href="#bili"/></svg><span>憨憨使徒</span><svg class="external"><use href="#external"/></svg></a>
+      </nav>
     </div>
+  </header>
+  <main class="wrap" id="app" v-cloak>
+    <section class="tool-hero">
+      <div class="hero-copy">
+        <div class="hero-label">THEATER SCHEDULE</div>
+        <h1>剧场<em>公演日程</em></h1>
+        <div class="meta"><svg><use href="#clock"/></svg>北京时间<span class="sync-time">更新于 {{ updated }}</span></div>
+        <a v-if="stale" class="archive" href="https://www.akb48.co.jp/about/schedule" target="_blank" rel="noopener">日程超过两天未更新 · 核对官网 ↗</a>
+      </div>
+      <img class="hero-art" src="css/theater.svg" alt="">
+    </section>
+    <div class="layout">
+      <aside>
+        <section class="panel">
+          <div class="row controls">
+            <button class="square" aria-label="上个月" @click="shift(-1)"><svg class="left"><use href="#arrow"/></svg></button>
+            <button class="month" @click="picker.showModal()" aria-haspopup="dialog" title="快速切换月份">{{ year }}年{{ month }}月</button>
+            <button class="square" aria-label="下个月" @click="shift(1)"><svg><use href="#arrow"/></svg></button>
+            <button class="today" @click="goToday">今天</button>
+          </div>
+          <div v-show="calendarOpen">
+            <div class="week"><span v-for="day in '日一二三四五六'" :key="day">{{ day }}</span></div>
+            <div class="grid">
+              <button v-for="d in calendarDays" :key="d.date" @click="chooseDate(d.date)"
+                :aria-pressed="selectedDate === d.date" :aria-current="d.isToday ? 'date' : undefined"
+                :aria-label="fullDate(d.date) + '，' + d.count + ' 场'"
+                :class="{other: !d.inMonth, current: d.isToday, chosen: selectedDate === d.date}">
+                {{ d.day }}<i v-if="d.count" :class="{double:d.count > 1}"></i>
+              </button>
+            </div>
+          </div>
+          <div class="legend" :class="{collapsed: !calendarOpen}">
+            <span><i></i>有公演</span><span><i class="double"></i>多场公演</span>
+            <button @click="calendarOpen = !calendarOpen" :aria-expanded="calendarOpen">{{ calendarOpen ? '收起' : '展开' }}日历<svg :class="calendarOpen ? 'up' : 'down'"><use href="#arrow"/></svg></button>
+          </div>
+        </section>
+        <section class="panel members">
+          <button class="section-title" :aria-expanded="memberPanelOpen" @click="memberPanelOpen = !memberPanelOpen">
+            <svg><use href="#people"/></svg>全部成员<small>{{ selectedMembers.size ? "已选 " + selectedMembers.size : members.length + " 人" }}</small><svg :class="memberPanelOpen ? 'up' : 'down'"><use href="#arrow"/></svg>
+          </button>
+          <div v-show="memberPanelOpen">
+            <label class="search"><svg><use href="#search"/></svg><input type="search" v-model="query" aria-label="搜索成员姓名、拼音、罗马音或昵称" placeholder="姓名、拼音、罗马音或昵称"></label>
+            <div class="hint row">
+              <span>{{ query.trim() ? '找到 ' + members.length + ' 人' : '可多选成员' }} · {{ year }} 年场次</span>
+              <button v-if="selectedMembers.size" @click="selectedMembers.clear()">清空成员</button>
+            </div>
+            <div class="names" :class="{searching: query.trim()}">
+              <button v-for="name in members" :key="name" :aria-pressed="selectedMembers.has(name)" @click="selectFromRoster(name)">
+                <span class="member-name">{{ name }}<span v-if="query.trim() && memberHint(name)" class="alias">{{ memberHint(name) }}</span></span>
+                <svg v-if="selectedMembers.has(name)" aria-hidden="true"><use href="#check"/></svg>
+                <span v-else class="appearances" :title="year + ' 年截至昨天已出演场次'">{{ stats[name] || 0 }}</span>
+              </button>
+              <p v-if="!members.length">没有找到成员，试试姓名或昵称</p>
+            </div>
+            <button class="view-results" @click="viewResults">查看本月公演（{{ monthResults.length }} 场）</button>
+          </div>
+        </section>
+      </aside>
+      <section class="results" ref="results" aria-label="公演列表">
+        <div class="toolbar panel">
+          <div class="row result-head">
+            <div class="result-title row"><h2><svg><use href="#list"/></svg>{{ selectedDate ? shortDate(selectedDate) : month + '月' }}公演</h2>
+            <span class="count" aria-live="polite">{{ filtered.length }} 场</span></div>
+            <div class="show-picker" :class="{chosen: selectedShow}">
+              <select v-model="selectedShow" aria-label="按公演剧目筛选" :disabled="!showOptions.length">
+                <option value="">全部剧目</option>
+                <option v-for="show in showOptions" :key="show.key" :value="show.key">{{ show.label }} · {{ show.count }} 场</option>
+              </select>
+              <svg class="down" aria-hidden="true"><use href="#arrow"/></svg>
+            </div>
+            <div class="search quick-search" @focusout="!$event.currentTarget.contains($event.relatedTarget) && quick.dismiss()">
+              <svg aria-hidden="true"><use href="#search"/></svg>
+              <input type="search" role="combobox" aria-label="搜索并添加成员" placeholder="搜成员或昵称"
+                aria-autocomplete="list" aria-controls="member-suggestions" :aria-expanded="quick.open"
+                :aria-activedescendant="quick.suggestions.length ? 'member-option-' + quick.activeIndex : undefined"
+                v-model="quick.draft" @keydown="quick.handleKey">
+              <div v-if="quick.open" class="suggestion-menu">
+                <div ref="suggestionList" id="member-suggestions" role="listbox" aria-label="匹配的成员" aria-multiselectable="true">
+                  <button type="button" role="option" tabindex="-1" v-for="(name, i) in quick.suggestions" :key="name"
+                    :id="'member-option-' + i" :aria-selected="selectedMembers.has(name)" :class="{active: i === quick.activeIndex}"
+                    @mousedown.prevent @click="quick.pick(name)">
+                    <span>{{ name }}<span class="alias" v-if="memberHint(name)">{{ memberHint(name) }}</span></span>
+                    <span v-if="selectedMembers.has(name)" class="picked">已选</span>
+                    <span v-else aria-hidden="true" class="add-member">＋</span>
+                  </button>
+                </div>
+                <p role="status" v-if="!quick.suggestions.length">没有匹配的成员</p>
+              </div>
+            </div>
+          </div>
+          <div class="row options">
+            <div class="modes" role="group" aria-label="公演范围">
+              <button v-for="[key,label] in modes" :key="key" :aria-pressed="mode === key" @click="setMode(key)"><svg v-if="mode === key"><use href="#check"/></svg>{{ label }}</button>
+            </div>
+            <button class="compact" role="switch" :aria-checked="!compact" @click="toggleCompact">
+              显示成员<span aria-hidden="true"></span>
+            </button>
+            <button class="plan-trigger" aria-haspopup="dialog" @click="planDialog.showModal()">
+              <svg aria-hidden="true"><use href="#ticket"/></svg>观看计划<span aria-live="polite">{{ plan.count }}</span>
+            </button>
+          </div>
+          <div class="logic-row row" v-if="canCombine">
+            <span>筛选逻辑</span>
+            <div class="modes logic" role="group" aria-label="筛选逻辑">
+              <button :aria-pressed="logic === 'and'" @click="logic = 'and'">与 · 全部满足</button>
+              <button :aria-pressed="logic === 'or'" @click="logic = 'or'">或 · 任一满足</button>
+            </div>
+            <button class="clear" @click="clearFilters">清空筛选</button>
+          </div>
+          <div class="filters" v-if="hasFilters" aria-label="已选条件">
+            <button v-if="mode !== 'all'" @click="setMode('all')">{{ mode === 'special' ? '特别公演' : '今日起' }}<svg><use href="#close"/></svg></button>
+            <button v-if="selectedDate" @click="selectedDate=null">{{ shortDate(selectedDate) }}<svg><use href="#close"/></svg></button>
+            <button v-if="selectedShow" @click="selectedShow=''" :aria-label="'移除剧目 ' + selectedShowLabel"><span>{{ selectedShowLabel }}</span><svg><use href="#close"/></svg></button>
+            <button v-for="name in selectedMembers" :key="name" @click="toggleMember(name)" :aria-label="'移除成员 ' + name">{{ name }}<svg><use href="#close"/></svg></button>
+            <button v-if="!canCombine" class="clear" @click="clearFilters">清空筛选</button>
+          </div>
+        </div>
+        <div v-if="!groupedEvents.length" class="empty panel">
+          <svg><use href="#calendar"/></svg>
+          <h3>{{ !allEvents.length ? monthLabel(period) + '暂无公演数据' : '没有符合条件的公演' }}</h3>
+          <button v-if="!allEvents.length && available.length" @click="clearFilters(); jump(nearestMonth)">查看 {{ monthLabel(nearestMonth) }} 的公演</button>
+          <button v-else @click="clearFilters">显示本月全部公演</button>
+        </div>
+        <section v-for="[date,events] in groupedEvents" :key="date" class="group panel" :class="{todayGroup: date === today}">
+          <h3 :class="{weekend: ['星期六','星期日'].includes(weekday(date))}" :aria-label="fullDate(date) + weekday(date)">
+            <time :datetime="date">{{ date.slice(-2) }}</time>
+            <span>{{ date === today ? '今天' : weekday(date) }}</span>
+          </h3>
+          <div class="shows">
+            <article class="show" v-for="ev in events" :key="ev.id" @click="showDetail(ev)">
+              <div class="show-line">
+                <button class="show-head" @click.stop="showDetail(ev)" :aria-label="shortDate(date) + ev.time + ev.title + '，查看详情'">
+                  <time><svg><use href="#clock"/></svg>{{ ev.time || '未定' }}</time>
+                  <span class="title" lang="ja">{{ ev.title }}</span>
+                </button>
+                <button class="plan-action" :aria-pressed="plan.includes(ev)" @click.stop="plan.toggle(ev)"
+                  :aria-label="(plan.includes(ev) ? '从计划移除 ' : '加入计划 ') + shortDate(date) + ' ' + (ev.time || '时间未定') + ' ' + ev.title">
+                  <svg aria-hidden="true"><use :href="plan.includes(ev) ? '#check' : '#plus'"/></svg>
+                  {{ plan.includes(ev) ? '已加入' : '加入计划' }}
+                </button>
+              </div>
+              <div v-if="ev.subtitle && ev.subtitle !== ev.title" lang="ja" class="badge">{{ ev.subtitle }}</div>
+              <div v-if="!compact" class="cast">
+                <button v-for="name in ev.memberNames" :key="name" :aria-pressed="selectedMembers.has(name)" :title="(selectedMembers.has(name) ? '取消筛选 ' : '筛选 ') + name" @click.stop="toggleMember(name)">{{ name }}</button>
+                <span v-if="!ev.memberNames.length">{{ ev.notice || "出演成员未公布" }}</span>
+              </div>
+            </article>
+          </div>
+        </section>
+      </section>
+    </div>
+    <footer>粉丝整理 · 公演信息以 <a href="https://www.akb48.co.jp/about/schedule" target="_blank" rel="noopener">AKB48 官网</a> 为准 · 时间均为北京时间</footer>
 
-    <!-- ====== Scripts ====== -->
-    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-    <script src="https://unpkg.com/element-plus"></script>
-    <script src="js/data.js"></script>
-    <script src="js/composables.js"></script>
-    <script src="js/app.js"></script>
-    <script>app.use(ElementPlus); app.mount('#app');</script>
+    <dialog ref="planDialog" class="watch-plan" aria-labelledby="plan-title" @click.self="planDialog.close()" @close="resetPlanActions">
+      <div class="plan-frame">
+        <header>
+          <div class="row">
+            <h2 id="plan-title"><svg aria-hidden="true"><use href="#ticket"/></svg>公演观看计划</h2>
+            <button class="square" autofocus aria-label="关闭观看计划" @click="planDialog.close()"><svg><use href="#close"/></svg></button>
+          </div>
+          <div class="plan-summary" v-if="plan.count">
+            <strong aria-live="polite">{{ plan.summary }}</strong>
+            <span><svg><use href="#clock"/></svg>北京时间</span>
+          </div>
+        </header>
+        <div v-if="!plan.count" class="plan-blank">
+          <svg aria-hidden="true"><use href="#ticket"/></svg>
+          <h3>还没有选择公演</h3>
+          <p>在公演旁点「加入计划」，可跨月汇总想看的场次。</p>
+          <button class="plan-primary" @click="planDialog.close()">去选公演</button>
+        </div>
+        <div v-else class="plan-body" tabindex="0" aria-label="已选公演">
+          <section v-for="[date, shows] in plan.days" :key="date" class="plan-day">
+            <h3><time :datetime="date">{{ fullDate(date) }}</time> {{ weekday(date) }}<span v-if="shows.length > 1">{{ shows.length }} 场</span></h3>
+            <div class="plan-item" v-for="ev in shows" :key="planKey(ev)">
+              <div class="plan-line">
+                <time>{{ ev.time || '未定' }}</time>
+                <strong lang="ja">{{ ev.title }}</strong>
+                <button :aria-label="'移除 ' + shortDate(date) + ' ' + ev.time + ' ' + ev.title" @click="plan.toggle(ev)">移除</button>
+              </div>
+              <div class="notice" v-if="ev.missing">{{ plan.missingText }}</div>
+              <template v-else>
+                <div class="badge" v-if="ev.subtitle && ev.subtitle !== ev.title" lang="ja">{{ ev.subtitle }}</div>
+                <p v-if="ev.memberNames.length" class="plan-cast" lang="ja">
+                  <span v-for="name in ev.memberNames" :key="name">{{ name }}</span>
+                </p>
+                <p v-else-if="!ev.notice">出演成员未公布</p>
+                <div v-if="ev.notice" class="notice">{{ ev.notice }}</div>
+              </template>
+            </div>
+          </section>
+        </div>
+        <div class="plan-footer" v-if="plan.count">
+          <div v-if="copyStatus === 'manual'">
+            <label>请手动复制下方计划<textarea ref="copyField" readonly :value="plan.text"></textarea></label>
+          </div>
+          <p :class="{warning:plan.temporary}">{{ plan.temporary ? '浏览器无法保存，计划仅在本次打开时有效' : '计划仅保存在当前浏览器' }}</p>
+          <div v-if="confirmClear" class="plan-actions">
+            <strong>清空全部 {{ plan.count }} 场？</strong>
+            <button @click="confirmClear=false">取消</button>
+            <button class="danger" @click="plan.clear()">确认清空</button>
+          </div>
+          <div v-else class="plan-actions">
+            <button @click="confirmClear=true">清空计划</button>
+            <button class="plan-action" @click="copyPlan" aria-live="polite">
+              <svg aria-hidden="true"><use :href="copyStatus === 'copied' ? '#check' : '#copy'"/></svg>
+              {{ copyStatus === 'copied' ? '已复制' : '复制计划' }}
+            </button>
+            <button class="plan-primary" @click="previewPoster()" aria-haspopup="dialog">
+              <svg aria-hidden="true"><use href="#photo"/></svg>生成图片
+            </button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+    <dialog ref="posterDialog" class="watch-plan poster" aria-labelledby="poster-title"
+            @click.self="posterDialog.close()" @close="resetPoster">
+      <div class="plan-frame">
+        <header>
+          <div class="row">
+            <h2 id="poster-title"><svg aria-hidden="true"><use href="#photo"/></svg>观看计划图片</h2>
+            <button class="square" autofocus aria-label="关闭图片预览" @click="posterDialog.close()"><svg><use href="#close"/></svg></button>
+          </div>
+        </header>
+        <div class="plan-body poster-preview" tabindex="0" aria-label="图片预览">
+          <img v-if="poster.url" :src="poster.url" :alt="'AKB48 公演观看计划 · ' + plan.summary">
+          <p v-else-if="poster.busy" role="status">正在生成图片…</p>
+          <button v-else class="plan-action" @click="previewPoster()">重新生成</button>
+        </div>
+        <div class="plan-footer">
+          <p v-if="poster.message" role="alert" class="warning">{{ poster.message }}</p>
+          <p v-else-if="poster.url">PNG 图片 · {{ poster.size }}<span class="touch-tip"> · 也可长按图片保存</span></p>
+          <div class="plan-actions">
+            <button @click="posterDialog.close()">返回计划</button>
+            <button v-if="poster.canShare" class="plan-action" @click="sharePoster"><svg aria-hidden="true"><use href="#share"/></svg>分享</button>
+            <a v-if="poster.url" class="plan-primary" :href="poster.url" :download="poster.name">
+              <svg aria-hidden="true"><use href="#download"/></svg>保存图片
+            </a>
+          </div>
+        </div>
+      </div>
+    </dialog>
+    <dialog ref="picker" aria-label="选择月份" @click.self="picker.close()">
+      <section>
+        <div class="row"><h2>选择月份</h2><button class="square" aria-label="关闭月份选择" @click="picker.close()"><svg><use href="#close"/></svg></button></div>
+        <div class="months"><button v-for="m in available" :key="m" :aria-pressed="m === period" @click="jump(m)">{{ monthLabel(m) }}</button></div>
+      </section>
+    </dialog>
+    <dialog ref="dialog" aria-label="公演详情" @click.self="dialog.close()">
+      <section v-if="detail">
+        <div class="row"><h2>{{ detail.title }}</h2><button class="square" aria-label="关闭详情" @click="dialog.close()"><svg><use href="#close"/></svg></button></div>
+        <div v-if="detail.subtitle && detail.subtitle !== detail.title" class="badge">{{ detail.subtitle }}</div>
+        <p>{{ fullDate(detail.date) }} {{ weekday(detail.date) }} · {{ detail.time ? detail.time + ' 开演（北京时间）' : '时间未定' }}</p>
+        <p>{{ detail.location }}</p>
+        <button class="plan-action" :aria-pressed="plan.includes(detail)" @click="plan.toggle(detail)">
+          <svg aria-hidden="true"><use :href="plan.includes(detail) ? '#check' : '#plus'"/></svg>
+          {{ plan.includes(detail) ? '已加入 · 点击移除' : '加入观看计划' }}
+        </button>
+        <div v-if="detail.notice" class="notice">{{ detail.notice }}</div>
+        <h3 v-if="detail.memberNames.length || !detail.notice">出演成员 · {{ detail.memberNames.length || '未公布' }}{{ detail.memberNames.length ? ' 人' : '' }}</h3>
+        <p v-if="detail.memberNames.length" class="hint">点击姓名，添加或取消成员筛选</p>
+        <div class="tags">
+          <button v-for="name in detail.memberNames" :key="name" :aria-pressed="selectedMembers.has(name)" @click="toggleMember(name); dialog.close()">{{ name }}</button>
+        </div>
+      </section>
+    </dialog>
+  </main>
+  <p class="loading wrap">正在加载日程。若长时间没有显示，请启用 JavaScript 后刷新，或<a href="https://www.akb48.co.jp/about/schedule">查看官网日程 ↗</a>。</p>
+  <script src="js/vendor/vue.global.prod.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/search.js"></script>
+  <script src="js/composables.js"></script>
+  <script src="js/plan-image.js"></script>
+  <script src="js/app.js"></script>
 </body>
 </html>

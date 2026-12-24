@@ -1,0 +1,110 @@
+name: Update Data
+run-name: ${{ inputs.mode || github.event_name }} · AKB48 Theater
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check 只测连接，publish 全量更新并发布'
+        type: choice
+        required: true
+        default: check
+        options:
+          - check
+          - publish
+
+permissions:
+  contents: read
+
+concurrency:
+  group: theater-${{ inputs.mode == 'check' && 'check' || 'pages' }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: inputs.mode == 'check' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: 检查成员和当月日历
+        run: node scripts/check-api.js
+
+  build:
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || github.event_name == 'schedule' || inputs.mode == 'publish')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: 运行离线回归测试
+        run: node --test
+      - name: 同步日程和成员
+        if: github.event_name != 'push'
+        run: |
+          args=()
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then args+=(--recent); fi
+          node scripts/build-data.js "${args[@]}"
+      - name: 校验并生成发布目录
+        run: node scripts/build-site.js --publish
+      - name: 保存日程与现役成员名单
+        if: github.event_name != 'push'
+        run: |
+          git add -- js/data.js
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git commit -m "更新剧场公演与成员 $(date -u +%F)"
+            git push
+          fi
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.source.outputs.url }}
+    steps:
+      - name: 确认 Pages 发布来源
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pages=$(gh api "repos/$GITHUB_REPOSITORY/pages")
+          echo "url=$(jq -r .html_url <<< "$pages")" >> "$GITHUB_OUTPUT"
+          mode=$(jq -r .build_type <<< "$pages")
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          if [[ "$mode" == legacy ]]; then
+            jq -e '.source.branch == "main" and .source.path == "/"' <<< "$pages" > /dev/null
+          else
+            test "$mode" = workflow
+          fi
+      - name: 更新从 main 根目录发布的站点
+        if: steps.source.outputs.mode == 'legacy' && github.event_name != 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
+      - name: 发布构建后的静态网站
+        if: steps.source.outputs.mode == 'workflow'
+        id: deployment
+        uses: actions/deploy-pages@v4
