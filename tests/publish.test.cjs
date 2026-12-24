@@ -96,7 +96,11 @@ test('发布包仅含公开资源，版本号和相对路径有效，完整保�
         assert.ok(fs.existsSync(path.join(dir, link)), link);
     }
     assert.deepEqual(fs.readdirSync(dir).sort(), ['css', 'index.html', 'intro.html', 'js']);
-    assert.doesNotMatch(fs.readFileSync(path.join(dir, 'intro.html'), 'utf8'), /录像|回放|local-only|build-data\.js/);
+    const guide = fs.readFileSync(path.join(dir, 'intro.html'), 'utf8');
+    assert.match(html, /<option value="">全部公演<\/option>/);
+    assert.match(guide, /「全部公演」/);
+    assert.doesNotMatch(guide, /录像|回放|local-only|build-data\.js|本地更新与发布/);
+    assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../intro.html'), 'utf8'), /本地更新与发布/);
     const generated = readSnapshot(path.join(dir, 'js/data.js'));
     const local = readSnapshot(path.join(__dirname, '../js/data.js'));
     assert.deepEqual(Object.keys(generated.schedule), Object.keys(local.schedule));

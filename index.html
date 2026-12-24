@@ -106,7 +106,7 @@
             <span class="count" aria-live="polite">{{ filtered.length }} 场</span></div>
             <div class="show-picker" :class="{chosen: selectedShow}">
               <select v-model="selectedShow" aria-label="按公演剧目筛选" :disabled="!showOptions.length">
-                <option value="">全部剧目</option>
+                <option value="">全部公演</option>
                 <option v-for="show in showOptions" :key="show.key" :value="show.key">{{ show.label }} · {{ show.count }} 场</option>
               </select>
               <svg class="down" aria-hidden="true"><use href="#arrow"/></svg>

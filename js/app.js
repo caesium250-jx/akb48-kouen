@@ -31,9 +31,8 @@ const app = Vue.createApp({
       }
     }
     const filter = useFilter(store, cal, today);
-    const mobile = window.matchMedia('(max-width: 800px)');
-    const calendarOpen = ref(!mobile.matches);
-    const memberPanelOpen = ref(!mobile.matches);
+    const calendarOpen = ref(false);
+    const memberPanelOpen = ref(false);
     const compact = ref(false);
     const layoutKey = 'akb48_compact';
     try { compact.value = window.localStorage.getItem(layoutKey) === '1'; } catch { /* 无持久存储 */ }

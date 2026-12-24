@@ -58,13 +58,10 @@ h1 em { color:var(--brand); font-style:normal }
 .sync-time::before { content:""; width:1px; height:12px; background:#c9c3d9; margin-left:5px }
 .archive { display:inline-block; color:#964121; font-size:12px; margin-top:5px }
 .archive:hover { text-decoration:underline }
-.layout { display:grid; grid-template-columns:316px minmax(0,1fr); align-items:start; gap:var(--gap) }
-aside { display:grid; gap:var(--gap); min-width:0 }
-@media (min-width:801px) and (min-height:740px) {
-  aside { position:sticky; top:12px; max-height:calc(100dvh - 24px); overflow:auto; scrollbar-width:thin }
-}
+/* 各宽度均按日历、成员、公演列表的顺序纵向排列。 */
+aside { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; margin-bottom:var(--gap) }
 .panel { background:var(--paper); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); min-width:0 }
-aside .panel { padding:var(--pad) }
+aside .panel { padding:13px var(--pad) }
 .controls { gap:7px; white-space:nowrap }
 .month { min-height:32px; justify-content:center; padding:0 4px }
 .month,.section-title { gap:4px; font-weight:bold; font-size:16px }
@@ -107,7 +104,7 @@ small,.count { font-size:12px; font-weight:500; padding:2px 8px; background:var(
 .names.searching { grid-template-columns:minmax(0,1fr) }
 .names svg { width:14px; height:14px; stroke-width:2.6 }
 .names button[aria-pressed=true] { font-weight:600; border-color:transparent }
-.view-results { display:none }
+.view-results { display:block; width:100%; border-radius:var(--control); background:var(--wash); color:var(--accent); font-weight:600; margin-top:10px; min-height:38px }
 .names p { grid-column:1/-1; text-align:center; margin:12px 0; color:var(--muted) }
 /* 本月列表与筛选 */
 .toolbar { position:sticky; top:0; z-index:1; padding:16px var(--pad); margin-bottom:12px }
@@ -266,8 +263,7 @@ dialog .plan-action { margin-top:14px; min-height:38px }
   .compact:hover,.show-head:hover { color:var(--accent) }
   .cast button[aria-pressed=false]:hover,.grid button:not(.chosen):hover,.tags button:hover,.names button:hover,.square:hover,.months button:hover { background:var(--wash); color:var(--accent) }
 }
-.legend.collapsed span { display:none }
-.legend.collapsed { padding:0; border:0; margin-top:6px }
+.legend.collapsed { margin-top:5px; padding-top:4px }
 .guide { max-width:820px }
 .guide section { padding:24px 30px; margin-bottom:14px }
 .guide h2 { font-size:18px; margin-bottom:8px }
@@ -276,7 +272,6 @@ dialog .plan-action { margin-top:14px; min-height:38px }
 .guide p a { color:var(--accent) }
 @media (max-width:1020px) {
   .tool-ui.theater { --pad:16px; --gap:14px }
-  .layout { grid-template-columns:300px minmax(0,1fr) }
   .group { grid-template-columns:68px minmax(0,1fr) }
   .show { padding:16px }
   .show-head { gap:8px }
@@ -294,33 +289,17 @@ dialog .plan-action { margin-top:14px; min-height:38px }
   .tool-brand { font-size:22px }
   .tool-hero { min-height:112px }
   h1 { font-size:29px; margin-block:4px }
-  aside .panel { padding-block:15px }
   .week { margin:12px 0 6px }
   .grid { row-gap:1px }
 }
-@media (min-width:801px) and (max-width:945px) {
-  .result-head,.result-title { gap:6px }
-  .options { gap:6px }
-  .options .modes svg,.plan-trigger svg { display:none }
-  .options .modes button { font-size:12px }
-  .options .modes button:last-child { flex:1.25 }
-  .plan-trigger { margin:0; padding:0 8px }
-  .show-line { display:block }
-  .show-head { display:grid }
-  .show-head time { min-height:32px }
-  .show-line .plan-action { position:absolute; top:0; right:0 }
-  .result-head h2 { font-size:16px }
-  .result-head h2 svg,.result-head .search svg { display:none }
-  .result-head .search { padding-inline:8px; flex-basis:185px }
-  .result-head .search input,.show-picker select { font-size:13px }
-  .result-head input::placeholder { font-size:12px }
-  .show-picker { flex-basis:140px }
-  .show-picker select { padding-inline:8px 24px }
-  .show-picker svg { right:6px }
+@media (min-width:801px) {
+  .names { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)) }
+  .names.searching { grid-template-columns:repeat(auto-fill,minmax(260px,1fr)) }
+  .legend button { min-height:30px }
+  .show-picker { flex-basis:210px }
 }
 @media (max-width:800px) {
   .wrap { width:min(94%,700px) }
-  .layout { display:block }
   .tool-bar { min-height:62px }
   .tool-brand { font-size:22px }
   nav { gap:16px; font-size:13px }
@@ -328,17 +307,14 @@ dialog .plan-action { margin-top:14px; min-height:38px }
   .hero-art { right:1%; width:46% }
   h1 { font-size:27px }
   .meta { font-size:12px }
-  aside { gap:9px; margin-bottom:var(--gap) }
+  aside { gap:9px }
   aside .panel { padding:10px 15px }
-  .view-results { display:block; width:100%; border-radius:var(--control); background:var(--wash); color:var(--accent); font-weight:600; margin-top:10px; min-height:38px }
   .month,.section-title { min-height:32px; font-size:16px }
   .grid { row-gap:1px }
   .grid button { height:36px }
   .week { margin:12px 0 6px }
   .legend { margin-top:7px; padding-top:8px; min-height:30px }
   .legend button { min-height:30px }
-  .legend.collapsed { margin-top:5px; border-top:1px solid var(--line); padding-top:4px }
-  .legend.collapsed span { display:flex }
   .tags { gap:6px }
   .tags button { padding:5px 8px; font-size:13px }
   .search input { font-size:16px }

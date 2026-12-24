@@ -209,7 +209,7 @@ test('按剧目归类合并全角及空白，区分不同标题，并与成员�
     assert.equal(filter.filtered.value.length, 0);
 });
 
-test('跨月浏览时保留仍有排期的剧目，其他月份恢复全部剧目', () => {
+test('跨月浏览时保留仍有排期的剧目，其他月份恢复全部公演', () => {
     const data = snapshot();
     data.schedule['2026_11_1'][0].title = '别的剧目';
     const { cal, filter } = frontend(data);
