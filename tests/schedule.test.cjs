@@ -39,6 +39,20 @@ test('月份严格隔离，年份切换时按选中年统计，今天不计入',
     assert.equal(cal.period.value, '2025-12');
 });
 
+test('2026 年已核实的换人、部分出演及粉丝活动在前端统计和成员筛选中一致', () => {
+    const { store, filter, cal } = frontend(readSnapshot(path.join(__dirname, '../js/data.js')));
+    const counts = store.counts(2026, '2026-12-29');
+    assert.equal(counts['正鋳真優'], 122);
+    assert.equal(counts['平田侑希'], 106);
+    cal.period.value = '2026-11';
+    assert.ok(!cal.allEvents.value.some(e => e.date === '2026-11-15'));
+    filter.toggleMember('正鋳真優');
+    assert.equal(filter.filtered.value.length, 14);
+    assert.deepEqual([...filter.filtered.value.filter(e => e.date === '2026-11-03').map(e => e.time)], ['12:00']);
+    assert.ok(!filter.filtered.value.some(e => e.date === '2026-11-11'));
+    assert.ok(filter.filtered.value.some(e => e.date === '2026-11-12'));
+});
+
 test('闰年、跨月补位和北京时间零点', () => {
     const { calendarGrid, toEvent, weekday } = frontend();
     for (let year = 2025; year < 2035; year++) for (let month = 1; month <= 12; month++) {

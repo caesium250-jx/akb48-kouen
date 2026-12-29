@@ -35,7 +35,9 @@
 使用 Node.js 22 或更高版本。无需执行 npm install。
 
 - `node scripts/build-data.js` 从 AKB48 官方接口抓取成员及 2026 年 1 月至日本当月后两个月的日程，解析开演时间、休演替演、生诞祭和毕业公演。合并配置后先写临时文件，校验通过后替换 `js/data.js`。请求超时、响应异常或历史整月意外清空会中止更新。
-- `scripts/config.json` 中的 `graduated` 补充毕业成员 ID 与姓名，`skipTitles` 按完整标题排除活动。
+- `scripts/config.json` 中的 `graduated` 补充毕业成员 ID 与姓名，`skipTitles` 按完整标题排除活动。另统一剔除标题含「ファンイベント」的活动，保留元日、周年等特别公演。
+- 日常和全量同步都会检查 AKB48 官方博客的出演变更，按日本日期、剧目和开演时间匹配。整场休演者移出名单，代演者加入，部分出演者保留。只处理可明确识别的变更。博客暂时不可用时沿用已保存的变更，并在日志中提示。
+- `scripts/cast-history.json` 保存经人工核对的例外。每项的 `entry` 对应 `https://ameblo.jp/akihabara48/entry-编号.html`，`time` 用日本时间。补录名单时用 `size` 核对人数，`correction` 表示名单勘误。使用 `node scripts/build-data.js --repair` 可离线重新应用规则，不改变官网同步时间。
 - `js/data.js` 是生成结果，也保留历史成员。请随项目一起维护。浏览器用完整快照替换覆盖月份内的缓存，覆盖范围之外的历史记录继续保留。
 - `node --test` 在本地运行回归测试，无需联网。
 - 本地可选工具 `refresh-data.cjs` 和 `scripts/worker.js` 分别用于查看简化接口输出和演示代理。网站和每日同步均无需这两个文件，GitHub 上传包中已省略。

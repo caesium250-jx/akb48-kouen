@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { post, memberList, calendarDays } = require('./official.js');
+const { excluded, reconcile, updateCast } = require('./cast.js');
 const DATA = path.join(__dirname, '../js/data.js');
 const read = file => fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
 const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
@@ -37,7 +38,7 @@ function parseEvent(event, nameToId) {
     // 周年和元日公演有时只在正文列出毕业成员或按期别分行的名单。
     const cast = text.match(/【出演(?:者)?メンバー(?:・OG)?】\s*([^※【]+)/)?.[1]?.trim();
     if (cast) {
-        const names = cast.replace(/\[\d+期研究生\]/g, '').split(/[・\n]/)
+        const names = cast.replace(/\[\d+期(?:研究)?生\]/g, '').split(/[・\n]/)
             .map(n => n.replace(/\s/g, '')).filter(Boolean);
         if (names.length && names.every(n => Object.hasOwn(nameToId, n))) {
             for (const name of names) ids.add(nameToId[name]);
@@ -45,7 +46,11 @@ function parseEvent(event, nameToId) {
     }
     for (const [line] of text.matchAll(/※[^※。\n]*(?:休演|一部出演)[^※。\n]*。/g)) {
         notes.push(line);
-        const swap = line.match(/^※(.+?)が休演となり、(?:代わりに(?:一部とはなりますが)?)?(.+?)が(?:代わりに)?出演いたします。$/);
+        const absent = line.match(/^※(.+?)(?:が|は)休演となります。$/);
+        if (absent) {
+            for (const name of absent[1].replace(/\s/g, '').split('・')) ids.delete(nameToId[name]);
+        }
+        const swap = line.match(/^※(.+?)が休演(?:となり)?、(?:代わりに(?:一部とはなりますが)?)?(.+?)が(?:代わりに)?出演(?:いたします|します)?。$/);
         if (!swap || !ids.size) continue;
         const [out, into] = swap.slice(1).map(group => group.replace(/\s/g, '').split('・'));
         if (![...out, ...into].every(name => Object.hasOwn(nameToId, name))) continue;
@@ -90,7 +95,7 @@ async function fetchSchedule(previous, config, request = post, now = new Date(),
         }
         for (const [date, events] of Object.entries(days)) {
             const shows = events.filter(e => String(e.parent_category) === '1' &&
-                !['休館日', '休馆日', ...config.skipTitles].includes(e.title));
+                !excluded(e.title, config.skipTitles));
             if (shows.length) schedule[date] = shows.map(e => parseEvent(e, lookup));
         }
         const hasMonth = data => Object.keys(data).some(k => k.startsWith(prefix));
@@ -130,11 +135,13 @@ function serialize({ members, schedule, meta }) {
         ';\nconst EMBEDDED_DATA = {\n' + rows.join(',\n') + '\n};\nconst SCHEDULE_META = ' + JSON.stringify(meta, null, 2) + ';\n';
 }
 
-async function build({ file = DATA, request = post, now = new Date(), recent = false } = {}) {
+async function build({ file = DATA, request = post, now = new Date(), recent = false, repair = false, scan } = {}) {
     const previous = readSnapshot(file);
     const config = JSON.parse(read(path.join(__dirname, 'config.json')));
     if (!isObject(config.graduated) || !Array.isArray(config.skipTitles)) throw Error('配置无效');
-    const result = await fetchSchedule(previous, config, request, now, recent);
+    const result = repair ? reconcile(previous, config) :
+        await updateCast(await fetchSchedule(previous, config, request, now, recent), previous, config, scan);
+    if (!Object.keys(result.schedule).length) throw Error('没有可写入的公演');
     const output = serialize(result);
     const temp = file + '.' + process.pid + '.tmp';
     try {
@@ -148,8 +155,9 @@ async function build({ file = DATA, request = post, now = new Date(), recent = f
 }
 
 if (require.main === module) {
-    console.log('正在同步 AKB48 官方日程和成员…');
-    build({ recent: process.argv.includes('--recent') }).catch(error => {
+    const repair = process.argv.includes('--repair');
+    console.log(repair ? '正在复核已有公演数据…' : '正在同步 AKB48 官方日程和成员…');
+    build({ recent: process.argv.includes('--recent'), repair }).catch(error => {
         console.error('日程更新失败，已保留原文件。', error.message);
         process.exitCode = 1;
     });
