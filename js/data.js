@@ -414,8 +414,19 @@ const SCHEDULE_META = {
     "1108",
     "1109"
   ],
-  "updated": "2026-12-28",
-  "updatedTime": "23:26",
+  "updated": "2026-12-29",
+  "updatedTime": "22:27",
   "from": "2026-01",
-  "through": "2027-02"
+  "through": "2027-02",
+  "blogThrough": "2026-12",
+  "castChanges": [
+    {
+      "entry": "12984113590",
+      "date": "2026_11_27",
+      "time": "18:30",
+      "show": "RESET",
+      "remove": "水島美結",
+      "add": "畠山希美"
+    }
+  ]
 };
