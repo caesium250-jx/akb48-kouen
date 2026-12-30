@@ -414,8 +414,8 @@ const SCHEDULE_META = {
     "1108",
     "1109"
   ],
-  "updated": "2026-12-29",
-  "updatedTime": "22:27",
+  "updated": "2026-12-30",
+  "updatedTime": "21:35",
   "from": "2026-01",
   "through": "2027-02",
   "blogThrough": "2026-12",
