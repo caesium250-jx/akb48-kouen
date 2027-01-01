@@ -414,11 +414,11 @@ const SCHEDULE_META = {
     "1108",
     "1109"
   ],
-  "updated": "2026-12-31",
-  "updatedTime": "21:48",
+  "updated": "2027-01-01",
+  "updatedTime": "22:24",
   "from": "2026-01",
-  "through": "2027-02",
-  "blogThrough": "2026-12",
+  "through": "2027-03",
+  "blogThrough": "2027-01",
   "castChanges": [
     {
       "entry": "12984113590",
